@@ -1,292 +1,307 @@
-// The game brain for "Marigold & Moss": phase flow (menu -> play -> ledger ->
-// finale), clicking, lantern hints, the combo chain multiplier and score,
-// confetti, the closing-time sun clock, and every sound. Pure logic - no DOM
-// access here; main.js wires the canvas, mouse and keyboard onto these
-// methods. Imports cleanly under Node too.
+// Marigold & Moss — the game brain. Pure state and rules: no DOM, no canvas,
+// imports cleanly under Node. main.js (the browser shell) drives it with
+// clicks, keys and update ticks; frame.js, hud.js and shots.ts read exactly
+// the state fields maintained here.
+
 import { SCENES } from './differences.js';
 
-const SUN_SCENE_MS = 150000;    // sunT crosses 1 after 150s in a scene (then it just stays lit)
-const COMBO_IDLE_MS = 4000;     // combo decays back to 0 after 4s without a find
-const HINT_MS = 4000;           // a spent bell pulses its hint for 4 seconds
-const CONFETTI_LIFE_MS = 4000;  // confetti particles are gone by 4s
-const PANEL_ORIGIN = [
-  { x: 16, y: 72 },   // left panel, frame coordinates (frame.js PANEL_A)
-  { x: 492, y: 72 },  // right panel, frame coordinates (frame.js PANEL_B)
-];
+// ---- tuning constants --------------------------------------------------------
 
-// The plain state shape. frame.js / hud.js read `scene`, `starsByScene` and
-// `totalElapsedSec`, so those aliases ride along and are kept in sync.
+const SUN_CROSS_MS = 150000; // the sun crosses a scene in 2.5 min; sunT clamps at 1 and the lamps stay on
+const COMBO_WINDOW_MS = 4000; // a find older than this stops counting toward the combo
+const HINT_LIFE_MS = 4000; // a lantern's sparkle pulse lasts this long
+const CONFETTI_LIFE_MS = 4000; // a confetti particle lives this long
+const PANEL_LEFT = { x: 16, y: 72 }; // panel origins in frame coordinates
+const PANEL_RIGHT = { x: 492, y: 72 };
+const LENS_RADIUS = 46;
+const LENS_ZOOM = 2;
+
+const clampNum = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+// ---- state --------------------------------------------------------------------
+
+// A plain state object: every field the renderers read, plus the aliases
+// scene / starsByScene / totalElapsedSec that frame.js and hud.js prefer.
 export function initialState() {
   return {
-    phase: 'menu',            // "menu" | "play" | "ledger" | "finale"
+    phase: 'menu',
     sceneIdx: 0,
-    found: [],                // diff ids found in the current scene
-    bells: 3,                 // unspent lantern tokens on the HUD rail
-    lanternFlashAt: 0,        // nowMs of the last rail refill (0 = never flashed)
+    found: [],
+    bells: 3,
+    lanternFlashAt: 0,
     combo: 0,
-    chainFill: 0,             // eased 0..5 display level for the chain meter
-    score: 0,                 // find score: each find pays 100 x its multiplier
+    chainFill: 0,
+    score: 0,
     lastFindAt: 0,
-    lastFind: null,           // { id, label, x, y, at } panel-local
+    lastFind: null,
     confetti: [],
-    sunT: 0,                  // 0..1 over 150s per scene; at 1 the lamps stay on
+    sunT: 0,
     hintId: null,
-    lens: null,               // { x, y, tx, ty, radius, zoom } or null
+    lens: null,
     stars: 0,
     elapsedSec: 0,
     nowMs: 0,
     sceneStars: [],
     totalSec: 0,
-    // aliases for the renderers
+    // aliases, re-pointed by syncAliases() after every mutation
     scene: 0,
-    totalElapsedSec: 0,
     starsByScene: [],
+    totalElapsedSec: 0,
   };
 }
 
+// Keep the alias fields pointing at their primaries. Called at the end of
+// every method that mutates state, so readers never see a stale alias.
+function syncAliases(state) {
+  state.scene = state.sceneIdx;
+  state.starsByScene = state.sceneStars;
+  state.totalElapsedSec = state.totalSec;
+}
+
+// ---- the game -------------------------------------------------------------------
+
 export function createGame() {
   const state = initialState();
+  syncAliases(state);
+
+  // -- sound: decoration only, created lazily, never allowed to break the game --
+
   let audioCtx = null;
-  let audioAttempted = false;
-  let hintSetAt = -1;
-  let pointer = { x: 480, y: 280 }; // last canvas position, for Space-toggled lens
 
-  function syncAliases() {
-    state.scene = state.sceneIdx;
-    state.starsByScene = state.sceneStars;
-    state.totalElapsedSec = state.totalSec;
-  }
-
-  function currentScene() {
-    const i = Math.max(0, Math.min(SCENES.length - 1, state.sceneIdx));
-    return SCENES[i];
-  }
-
-  function starsFor(seconds) {
-    if (seconds < 60) return 3;
-    if (seconds < 100) return 2;
-    return 1;
-  }
-
-  // ---- sound: WebAudio only, created lazily on the first user gesture ----
-
-  function ensureAudio() {
-    if (audioCtx || audioAttempted) return audioCtx;
-    audioAttempted = true;
+  function tone(type, freqFrom, freqTo, durSec, volume) {
     try {
-      const Ctor = typeof AudioContext !== 'undefined' ? AudioContext
-        : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
-      if (Ctor) audioCtx = new Ctor();
-    } catch {
-      audioCtx = null;
-    }
-    return audioCtx;
-  }
-
-  function tone(type, freqFrom, freqTo, dur, volume) {
-    const ac = ensureAudio();
-    if (!ac) return;
-    try {
-      const t0 = ac.currentTime;
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freqFrom, t0);
-      if (freqTo && freqTo !== freqFrom) {
-        osc.frequency.exponentialRampToValueAtTime(freqTo, t0 + dur * 0.6);
+      if (!audioCtx) {
+        const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+        if (!Ctor) return; // no WebAudio here: play on in silence
+        audioCtx = new Ctor();
       }
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(volume, t0 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') audioCtx.resume();
+      const t0 = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(1, freqFrom), t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqTo), t0 + durSec);
+      gain.gain.setValueAtTime(Math.max(0.0001, volume), t0);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec);
       osc.connect(gain);
-      gain.connect(ac.destination);
+      gain.connect(audioCtx.destination);
       osc.start(t0);
-      osc.stop(t0 + dur + 0.02);
+      osc.stop(t0 + durSec + 0.02);
     } catch {
-      // Sound is decoration only; never break the game for it.
+      // Any WebAudio trouble is ignored: sound never stands between a player and a find.
     }
   }
 
-  // A rising pop: one semitone higher per combo step, capped at an octave.
-  function playPop(combo) {
-    const base = 392 * Math.pow(2, Math.min(combo - 1, 12) / 12);
-    tone('sine', base, base * 1.6, 0.22, 0.16);
+  // A rising pop that climbs a semitone per combo step (capped at an octave).
+  function playPop() {
+    const semis = Math.min(Math.max(state.combo - 1, 0), 12);
+    const f = 392 * Math.pow(2, semis / 12);
+    tone('sine', f, f * 1.6, 0.22, 0.12);
   }
 
+  // A low thud for a miss.
   function playThud() {
-    tone('triangle', 130, 68, 0.18, 0.12);
+    tone('triangle', 130, 68, 0.18, 0.16);
   }
 
+  // A soft two-tone bell when a lantern is spent.
   function playBell() {
-    tone('sine', 1568, 1568, 0.5, 0.07);
-    tone('sine', 2093, 2093, 0.35, 0.04);
+    tone('sine', 1568, 1568, 0.3, 0.07);
+    tone('sine', 2093, 2093, 0.45, 0.05);
   }
 
-  // ---- confetti ----
+  // A small warm chime when a scene is cleared (polish on top of the spec).
+  function playClearChime() {
+    tone('sine', 523.25, 523.25, 0.35, 0.08);
+    tone('sine', 784, 784, 0.5, 0.06);
+  }
 
-  // `stage` (the 1..5 chain multiplier) scales the puff: each combo stage-up
-  // bursts more particles, thrown faster, than the one before it.
-  function burstConfetti(fx, fy, stage) {
-    const tier = Math.max(1, Math.min(5, stage | 0 || 1));
-    const count = 16 + (tier - 1) * 6;
-    const speedScale = 1 + (tier - 1) * 0.3;
+  // -- private bookkeeping that need not live in the state shape --
+
+  let pointer = { x: 0, y: 0 }; // last canvas position seen by the browser shell
+  let hintAt = 0; // when the current hint pulse started
+
+  const currentScene = () => SCENES[clampNum(state.sceneIdx, 0, SCENES.length - 1)];
+  const unfoundDiffs = () => currentScene().diffs.filter((d) => !state.found.includes(d.id));
+
+  // -- methods --
+
+  function start() {
+    Object.assign(state, initialState()); // methods survive; fields go fresh
+    state.phase = 'play';
+    pointer = { x: 0, y: 0 };
+    hintAt = 0;
+    syncAliases(state);
+  }
+
+  // A click in panel-local coordinates on one of the two panels. Returns true
+  // when it landed on an unfound difference.
+  function click(panelSide, x, y) {
+    if (state.phase !== 'play') return false;
+    const origin = panelSide === 'left' ? PANEL_LEFT : PANEL_RIGHT;
+    const diffs = currentScene().diffs;
+
+    let hit = null;
+    for (const d of diffs) {
+      if (state.found.includes(d.id)) continue;
+      if (Math.hypot(x - d.x, y - d.y) <= d.r + 8) {
+        hit = d;
+        break;
+      }
+    }
+
+    if (!hit) {
+      state.combo = 0;
+      playThud();
+      syncAliases(state);
+      return false;
+    }
+
+    state.found.push(hit.id);
+    state.combo += 1;
+    const stage = clampNum(state.combo, 1, 5);
+    state.score += 100 * stage;
+    state.lastFindAt = state.nowMs;
+    state.lastFind = { id: hit.id, label: hit.label, x: hit.x, y: hit.y, at: state.nowMs };
+    if (state.hintId === hit.id) state.hintId = null;
+
+    // Confetti burst at the hit's frame coordinates: a fan thrown up-and-out,
+    // denser and livelier the higher the combo stage.
+    const fx = origin.x + hit.x;
+    const fy = origin.y + hit.y;
+    const count = 16 + (stage - 1) * 6;
+    const speedScale = 1 + (stage - 1) * 0.3;
     for (let i = 0; i < count; i++) {
-      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-      const speed = (1.2 + Math.random() * 2.2) * speedScale;
+      const angle = -Math.PI / 2 + (i / count - 0.5) * Math.PI * 1.3;
+      const speed = (1.5 + (i % 4) * 0.45) * speedScale;
       state.confetti.push({
         x: fx,
         y: fy,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 1.4,
+        vy: Math.sin(angle) * speed - 1.4, // thrown up
         born: state.nowMs,
       });
     }
-  }
 
-  // ---- public methods ----
+    playPop();
 
-  function start() {
-    const fresh = initialState();
-    for (const key of Object.keys(fresh)) state[key] = fresh[key];
-    hintSetAt = -1;
-    state.phase = 'play';
-    syncAliases();
-  }
-
-  // panelSide is "left" | "right"; x, y are panel-local.
-  // Hit = within r+8 of an unfound diff of the current scene.
-  function click(panelSide, x, y) {
-    if (state.phase !== 'play') return false;
-    const scene = currentScene();
-    const foundSet = new Set(state.found);
-    for (const d of scene.diffs) {
-      if (foundSet.has(d.id)) continue;
-      if (Math.hypot(x - d.x, y - d.y) <= d.r + 8) {
-        state.found.push(d.id);
-        state.combo += 1;
-        // The chain multiplier: x1 on the first find, climbing to x5 at 5+.
-        const stage = Math.max(1, Math.min(5, state.combo));
-        state.score += 100 * stage;
-        state.lastFindAt = state.nowMs;
-        state.lastFind = { id: d.id, label: d.label, x: d.x, y: d.y, at: state.nowMs };
-        if (state.hintId === d.id) state.hintId = null;
-        const origin = panelSide === 'right' ? PANEL_ORIGIN[1] : PANEL_ORIGIN[0];
-        burstConfetti(origin.x + d.x, origin.y + d.y, stage);
-        playPop(state.combo);
-        if (state.found.length >= scene.diffs.length) {
-          // Clearing a diorama refills the lantern rail to full, with the
-          // HUD's golden refill flash keyed off `lanternFlashAt`.
-          state.bells = 3;
-          state.lanternFlashAt = state.nowMs;
-          state.stars = starsFor(state.elapsedSec);
-          while (state.sceneStars.length < SCENES.length) state.sceneStars.push(0);
-          state.sceneStars[state.sceneIdx] = state.stars;
-          state.totalSec += state.elapsedSec;
-          state.phase = 'ledger';
-        }
-        syncAliases();
-        return true;
-      }
+    // The scene's last difference: refill the lanterns, flash the rail, bank
+    // the stars and the time, and raise the ledger card.
+    if (state.found.length === diffs.length) {
+      state.bells = 3;
+      state.lanternFlashAt = state.nowMs;
+      state.stars = state.elapsedSec < 60 ? 3 : state.elapsedSec < 100 ? 2 : 1;
+      state.sceneStars[state.sceneIdx] = state.stars;
+      state.totalSec += state.elapsedSec;
+      state.phase = 'ledger';
+      playClearChime();
     }
-    state.combo = 0;
-    playThud();
-    return false;
-  }
 
-  function spendBell() {
-    if (state.phase !== 'play' || state.bells <= 0) return false;
-    const scene = currentScene();
-    const foundSet = new Set(state.found);
-    const next = scene.diffs.find((d) => !foundSet.has(d.id));
-    if (!next) return false;
-    state.bells -= 1;
-    state.hintId = next.id;
-    hintSetAt = state.nowMs;
-    playBell();
+    syncAliases(state);
     return true;
   }
 
-  function toggleLens() {
-    if (state.lens) {
-      state.lens = null;
-    } else {
-      state.lens = {
-        x: pointer.x, y: pointer.y, tx: pointer.x, ty: pointer.y,
-        radius: 46, zoom: 2,
-      };
+  // Spend one lantern on a hint over the first unfound difference.
+  function spendBell() {
+    if (state.phase !== 'play' || state.bells <= 0) return false;
+    state.bells -= 1;
+    const next = unfoundDiffs()[0] || null;
+    state.hintId = next ? next.id : null;
+    hintAt = state.nowMs;
+    playBell();
+    syncAliases(state);
+    return true;
+  }
+
+  // Keyboard: enter starts / advances, h and b spend a lantern, space toggles the lens.
+  function key(name) {
+    if (name === 'enter') {
+      if (state.phase === 'menu') {
+        start();
+        return true;
+      }
+      if (state.phase === 'ledger') {
+        nextScene();
+        return true;
+      }
+      return false;
     }
+    if (name === 'h' || name === 'b') return spendBell();
+    if (name === 'space') {
+      toggleLens();
+      return true;
+    }
+    return false;
+  }
+
+  // -- lens helpers: x,y ease behind the target tx,ty inside update() --
+
+  function setPointer(x, y) {
+    pointer.x = x;
+    pointer.y = y;
   }
 
   function setLens(x, y) {
-    const prev = state.lens;
-    state.lens = {
-      x: prev ? prev.x : x,
-      y: prev ? prev.y : y,
-      tx: x,
-      ty: y,
-      radius: (prev && prev.radius) || 46,
-      zoom: (prev && prev.zoom) || 2,
-    };
+    if (state.lens) {
+      state.lens.tx = x;
+      state.lens.ty = y;
+    } else {
+      state.lens = { x, y, tx: x, ty: y, radius: LENS_RADIUS, zoom: LENS_ZOOM };
+    }
+    syncAliases(state);
+  }
+
+  function toggleLens() {
+    if (state.lens) hideLens();
+    else setLens(pointer.x, pointer.y);
   }
 
   function hideLens() {
     state.lens = null;
+    syncAliases(state);
   }
 
-  function setPointer(x, y) {
-    pointer = { x, y };
-  }
-
-  function key(name) {
-    const k = String(name).toLowerCase();
-    if (k === 'enter') {
-      if (state.phase === 'menu') start();
-      else if (state.phase === 'ledger') nextScene();
-      return;
-    }
-    if (k === 'h' || k === 'b') {
-      spendBell();
-      return;
-    }
-    if (k === 'space') {
-      toggleLens();
-    }
-  }
+  // -- the tick --
 
   function update(dtMs) {
-    const dt = Math.max(0, Math.min(100, dtMs || 0));
+    const dt = clampNum(Number.isFinite(dtMs) ? dtMs : 0, 0, 100);
     state.nowMs += dt;
+
     if (state.phase === 'play') {
       state.elapsedSec += dt / 1000;
-      state.sunT = Math.min(1, state.sunT + dt / SUN_SCENE_MS);
+      state.sunT = clampNum(state.sunT + dt / SUN_CROSS_MS, 0, 1);
     }
-    if (state.combo > 0 && state.nowMs - state.lastFindAt > COMBO_IDLE_MS) {
+
+    // The combo window: a find older than the window stops counting.
+    if (state.combo > 0 && state.nowMs - state.lastFindAt > COMBO_WINDOW_MS) {
       state.combo = 0;
     }
-    // The chain meter's display level eases toward the streak: it chases a
-    // fresh find quickly and drains back out when the combo breaks.
-    const chainTarget = Math.min(5, state.combo);
-    if (state.chainFill < chainTarget) {
-      state.chainFill = Math.min(chainTarget, state.chainFill + dt * 0.014);
-    } else if (state.chainFill > chainTarget) {
-      state.chainFill = Math.max(chainTarget, state.chainFill - dt * 0.009);
-    }
-    if (state.hintId && state.nowMs - hintSetAt > HINT_MS) {
-      state.hintId = null;
-    }
+
+    // chainFill eases toward min(5, combo): quicker up than down.
+    const target = Math.min(5, state.combo);
+    if (state.chainFill < target) state.chainFill = Math.min(target, state.chainFill + dt * 0.014);
+    else if (state.chainFill > target) state.chainFill = Math.max(target, state.chainFill - dt * 0.009);
+
+    // The hint pulse expires.
+    if (state.hintId && state.nowMs - hintAt > HINT_LIFE_MS) state.hintId = null;
+
+    // Retire spent confetti.
     if (state.confetti.length > 0) {
-      state.confetti = state.confetti.filter(
-        (c) => state.nowMs - (c.born || 0) < CONFETTI_LIFE_MS
-      );
+      state.confetti = state.confetti.filter((c) => state.nowMs - (c.born || 0) <= CONFETTI_LIFE_MS);
     }
+
+    // The lens glass eases toward where the hand points.
     if (state.lens) {
-      // Ease the lens toward where the pointer actually is.
-      const ease = Math.min(1, dt / 80);
-      state.lens.x += ((state.lens.tx == null ? state.lens.x : state.lens.tx) - state.lens.x) * ease;
-      state.lens.y += ((state.lens.ty == null ? state.lens.y : state.lens.ty) - state.lens.y) * ease;
+      const k = Math.min(1, dt / 80);
+      state.lens.x += (state.lens.tx - state.lens.x) * k;
+      state.lens.y += (state.lens.ty - state.lens.y) * k;
     }
-    syncAliases();
+
+    syncAliases(state);
   }
+
+  // -- between scenes --
 
   function nextScene() {
     if (state.phase !== 'ledger') return;
@@ -299,6 +314,7 @@ export function createGame() {
       state.sunT = 0;
       state.bells = 3;
       state.combo = 0;
+      // chainFill is left alone: update() drains it toward the new zero combo.
       state.lastFind = null;
       state.lastFindAt = 0;
       state.hintId = null;
@@ -306,19 +322,20 @@ export function createGame() {
       state.stars = 0;
       state.phase = 'play';
     }
-    syncAliases();
+    syncAliases(state);
   }
 
-  return Object.assign(state, {
-    start,
-    click,
-    key,
-    update,
-    nextScene,
-    spendBell,
-    toggleLens,
-    setLens,
-    hideLens,
-    setPointer,
-  });
+  // The state object, extended with the methods main.js wires input onto.
+  state.start = start;
+  state.click = click;
+  state.spendBell = spendBell;
+  state.key = key;
+  state.setPointer = setPointer;
+  state.toggleLens = toggleLens;
+  state.setLens = setLens;
+  state.hideLens = hideLens;
+  state.update = update;
+  state.nextScene = nextScene;
+
+  return state;
 }

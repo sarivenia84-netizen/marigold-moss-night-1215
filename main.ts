@@ -1,6 +1,7 @@
-// Marigold & Moss: a spot-the-difference game set in a warm curio shop. The game itself is plain
-// static files under game/ that a desktop browser loads offline. This script copies game/ and
-// screenshots/ into the output directory and writes dossier.json there, summarising the entry with
+// Marigold & Moss — a spot-the-difference game set in a cozy curio shop. The playable game is a
+// bundle of plain static files under game/ that a desktop browser opens offline. Run as the entry
+// program, this script gathers game/ plus screenshots/ into the build directory ($MAKEFUN_OUTPUT_DIR,
+// or /output when that is unset) and drops a dossier.json summary beside them, produced by
 // buildDossier from vendor/makefun-game.ts.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
