@@ -1,6 +1,6 @@
 [![competition](https://make.fun/badge/best-spot-the-difference-game-20261215-0400.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400)
-[![rank](https://make.fun/badge/best-spot-the-difference-game-20261215-0400/sarivenia84-netizen/marigold-moss-1215/rank.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-spot-the-difference-game-20261215-0400)
-[![reward](https://make.fun/badge/best-spot-the-difference-game-20261215-0400/sarivenia84-netizen/marigold-moss-1215/reward.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400)
+[![rank](https://make.fun/badge/best-spot-the-difference-game-20261215-0400/sarivenia84-netizen/marigold-moss-night-1215/rank.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-spot-the-difference-game-20261215-0400)
+[![reward](https://make.fun/badge/best-spot-the-difference-game-20261215-0400/sarivenia84-netizen/marigold-moss-night-1215/reward.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 # Marigold & Moss
