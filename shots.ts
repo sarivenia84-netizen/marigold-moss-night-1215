@@ -1,8 +1,9 @@
 // Offline screenshot renderer for "Marigold & Moss" (Node 22, standard library
-// only). Stages the same four states main.js uses for its ?shot= URLs, paints
-// each with renderFrame onto a fresh RGB buffer, and encodes real PNGs by hand:
-// node:zlib deflateSync for IDAT plus our own CRC32, filter type 0 per
-// scanline, 8-bit truecolour (color type 2). Output: screenshots/01..04.
+// only). Stages the four states main.js uses for its ?shot= URLs plus one
+// extra night-diorama state, paints each with renderFrame onto a fresh RGB
+// buffer, and encodes real PNGs by hand: node:zlib deflateSync for IDAT plus
+// our own CRC32, filter type 0 per scanline, 8-bit truecolour (color type 2).
+// Output: screenshots/01..05.
 
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -19,6 +20,7 @@ import './game/src/scene-cabinet.js';
 import './game/src/scene-workbench.js';
 import './game/src/scene-canary.js';
 import './game/src/scene-drawer.js';
+import './game/src/scene-cellar.js';
 
 const NOW = 1600; // the same staging clock main.js uses for ?shot= frames
 const OUT_DIR = 'screenshots';
@@ -184,12 +186,33 @@ function stageFinale() {
   s.hintId = unfound ? unfound.id : null;
   s.sunT = 0.9;
   s.elapsedSec = 52.6;
-  s.sceneStars = [3, 2, 3, 3, 2];
+  s.sceneStars = [3, 2, 3, 3, 2, 2];
   s.starsByScene = s.sceneStars;
   s.stars = 2;
   s.totalSec = 236.4;
   s.totalElapsedSec = 236.4;
   s.bells = 0;
+  return s;
+}
+
+// Night diorama: scene 6 ("The Lamplight Cellar") mid-play at closing light,
+// its first 4 mix-ups ringed in gold with 4 still hidden, one lantern spent
+// on the rail (two lit + one dim), and the combo chain meter wound to x3 with
+// a fresh find ribbon still readable.
+function stageNight() {
+  const s = baseState();
+  s.phase = 'play';
+  s.sceneIdx = 5;
+  s.scene = 5;
+  s.found = firstIds(5, 4);
+  s.sunT = 0.9;
+  s.elapsedSec = 63.4;
+  s.bells = 2;
+  s.combo = 3;
+  s.chainFill = 3;
+  const last = SCENES[5].diffs[3];
+  s.lastFindAt = NOW - 350;
+  s.lastFind = { id: last.id, label: last.label, x: last.x, y: last.y, at: NOW - 350 };
   return s;
 }
 
@@ -200,6 +223,7 @@ const shots = [
   [`${OUT_DIR}/02-magnifier.png`, stageMagnifier()],
   [`${OUT_DIR}/03-ledger.png`, stageLedger()],
   [`${OUT_DIR}/04-finale.png`, stageFinale()],
+  [`${OUT_DIR}/05-night.png`, stageNight()],
 ];
 
 for (const [file, state] of shots) {

@@ -114,4 +114,26 @@ export const SCENES = [
       { id: 's5d10', x: 260, y: 310, r: 21, label: 'the indigo jar lost its lid', kind: 'missing' },
     ],
   },
+  {
+    name: 'The Lamplight Cellar',
+    subtitle: 'Night settles; only the lantern keeps watch',
+    palette: {
+      sky: '#2a3352',
+      wall: '#313a5e',
+      wood: '#1c2440',
+      accent: '#e8a54b',
+      glow: '#ffcf7d',
+      paper: '#efe4c8',
+    },
+    diffs: [
+      { id: 's6d1', x: 328, y: 206, r: 24, label: 'the lantern flame burned blue', kind: 'color' },
+      { id: 's6d2', x: 96, y: 130, r: 18, label: 'the dusty bottle turned cobalt', kind: 'color' },
+      { id: 's6d3', x: 224, y: 324, r: 24, label: 'the spilt coal sack stood up full', kind: 'extra' },
+      { id: 's6d4', x: 172, y: 236, r: 14, label: 'a candle appeared on the crate', kind: 'extra' },
+      { id: 's6d5', x: 258, y: 60, r: 22, label: 'the garlic braid swapped sides', kind: 'moved' },
+      { id: 's6d6', x: 398, y: 126, r: 18, label: 'a rat peeked from the coal chute', kind: 'extra' },
+      { id: 's6d7', x: 96, y: 182, r: 16, label: 'the crate lid went missing', kind: 'missing' },
+      { id: 's6d8', x: 40, y: 42, r: 18, label: 'the cobweb thread swung aside', kind: 'moved' },
+    ],
+  },
 ];

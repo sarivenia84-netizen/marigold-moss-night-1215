@@ -1,12 +1,13 @@
 // Browser bootstrap for "Marigold & Moss": wires canvas #game (960x500) to
 // the game brain, runs the RAF loop, handles mouse/keyboard, and stages
 // query-string shots (?scene=K, ?demo=N, ?shot=cover|magnifier|ledger|finale).
-// The five scene art modules register themselves via the <script> tags in
+// The six scene art modules register themselves via the <script> tags in
 // index.html, which load before this module. No network, no external assets.
 import { createGame } from './game.js';
 import { createPainter } from './painter.js';
 import { renderFrame, FRAME_W, FRAME_H } from './frame.js';
 import { SCENES } from './differences.js';
+import './scene-cellar.js';
 
 const PANEL_A = { x: 16, y: 72 };
 const PANEL_B = { x: 492, y: 72 };
@@ -193,7 +194,7 @@ function stageShot(name) {
       const unfound = SCENES[4].diffs.find((d) => !game.found.includes(d.id));
       game.hintId = unfound ? unfound.id : null;
       game.elapsedSec = 52.6;
-      game.sceneStars = [3, 2, 3, 3, 2];
+      game.sceneStars = [3, 2, 3, 3, 2, 2];
       game.stars = 2;
       game.totalSec = 236.4;
       game.bells = 0;

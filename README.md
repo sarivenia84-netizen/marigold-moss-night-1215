@@ -5,7 +5,7 @@
 
 # Marigold & Moss
 
-Five hand-painted-feeling curio shop dioramas hide forty tiny mix-ups in a cozy race toward closing time.
+Six hand-painted-feeling curio shop dioramas hide forty-eight tiny mix-ups in a cozy race toward closing time.
 
 - **Spot:** click a change in either picture; quick finds build a combo and bloom into gold confetti.
 - **Inspect:** hold Space or the right mouse button for a magnifier over both pictures.

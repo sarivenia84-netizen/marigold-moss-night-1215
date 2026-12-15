@@ -1,7 +1,7 @@
 // HUD chrome for "Marigold & Moss": the top status bar (scene title, remaining
-// counter, closing-time sun dial, brass bells, combo readout) and the ledger
-// cards shown between dioramas. All drawing is pure painter work driven by
-// `state` - no DOM access, no timers of its own.
+// counter, closing-time sun dial, lantern rail, combo chain meter, combo
+// readout) and the ledger cards shown between dioramas. All drawing is pure
+// painter work driven by `state` - no DOM access, no timers of its own.
 import { SCENES } from './differences.js';
 
 const BAR_H = 64;
@@ -97,19 +97,92 @@ function drawSunDial(p, cx, cy, sunT) {
   p.circle(sx, sy, 4.5, warm);
 }
 
-// Three brass hand-bells; `state.bells` holds how many are still unspent.
-function drawBells(p, x, y, bells) {
-  const remaining = bells == null ? 3 : Math.max(0, Math.min(3, bells));
-  for (let i = 0; i < 3; i++) {
-    const lit = i < remaining;
-    const bx = x + i * 24;
-    p.circle(bx, y, 9, BRASS, lit ? 1 : 0.22);
-    p.circle(bx, y, 9, TEAL_DARK, lit ? 0 : 0.3);
-    p.poly([[bx - 4.5, y + 3], [bx + 4.5, y + 3], [bx + 2.5, y - 3.5], [bx - 2.5, y - 3.5]],
-      lit ? '#5c3d10' : '#31494a', lit ? 1 : 0.35);
-    p.rect(bx - 5.5, y + 3, 11, 2, lit ? '#5c3d10' : '#31494a', lit ? 1 : 0.35, 1);
-    p.circle(bx, y + 6.5, 1.6, lit ? '#5c3d10' : '#31494a', lit ? 1 : 0.35);
+// One brass lantern token on the rail. Lit lanterns carry a warm glow in the
+// glass; spent ones are drawn dim and hollow. cx/cy is the glass-body centre.
+function drawLantern(p, cx, cy, lit) {
+  const metal = lit ? BRASS : '#4c5c54';
+  const trim = lit ? '#8a6420' : '#3a4c46';
+  if (lit) p.circle(cx, cy + 1, 11, GOLD_SOFT, 0.28);
+  // Hanging loop and cap.
+  p.ring(cx, cy - 12, 2.6, metal, 1.6, lit ? 1 : 0.55);
+  p.poly([[cx - 7, cy - 8], [cx + 7, cy - 8], [cx + 4, cy - 11], [cx - 4, cy - 11]],
+    metal, lit ? 1 : 0.55);
+  if (lit) {
+    // Filled body with a burning wick.
+    p.rect(cx - 6, cy - 8, 12, 15, trim, 1, 3);
+    p.rect(cx - 4.5, cy - 6.5, 9, 12, '#3d2c0c', 1, 2);
+    p.circle(cx, cy + 0.5, 4.2, GOLD, 0.95);
+    p.circle(cx, cy + 1, 2, '#fff3d0', 1);
+  } else {
+    // Hollow shell: dim tint plus an outline ring, no glow.
+    p.rect(cx - 6, cy - 8, 12, 15, '#22403f', 0.5, 3);
+    p.ring(cx, cy, 7.5, metal, 1.2, 0.5);
   }
+  // Foot.
+  p.rect(cx - 7, cy + 7, 14, 2.4, metal, lit ? 1 : 0.55, 1);
+}
+
+// The lantern rail replaces the old bells display: three tokens on a brass
+// rod, `state.bells` still counting the unspent hint pulses. Right after a
+// scene clear (`state.lanternFlashAt`) the rail flashes gold and shows a
+// small "+1 refilled" ribbon while the fresh lanterns settle in.
+function drawLanternRail(p, state) {
+  const W = p.width;
+  const cx0 = W - 206;
+  const cy = 24;
+  const remaining = state.bells == null ? 3 : Math.max(0, Math.min(3, state.bells | 0));
+  // The rod the lanterns hang from.
+  p.rect(cx0 - 12, 7, 78, 2, BRASS, 0.6, 1);
+  for (let i = 0; i < 3; i++) drawLantern(p, cx0 + i * 26, cy, i < remaining);
+
+  const flashAt = state.lanternFlashAt || 0;
+  const age = (state.nowMs || 0) - flashAt;
+  if (!flashAt || age < 0 || age >= 1300) return;
+  const fade = age > 900 ? Math.max(0, (1300 - age) / 400) : Math.min(1, age / 120);
+  const pulse = 0.75 + 0.25 * Math.sin((state.nowMs || 0) / 70);
+  for (let i = 0; i < 3; i++) {
+    p.circle(cx0 + i * 26, cy + 1, 14 + 2 * pulse, GOLD_SOFT, 0.3 * fade * pulse);
+  }
+  const bx = cx0 + 26;
+  p.rect(bx - 46, 43, 92, 15, '#7a5410', 0.5 * fade, 7);
+  p.rect(bx - 45, 41, 90, 15, GOLD, 0.95 * fade, 7);
+  p.rect(bx - 38, 53, 76, 2, '#7a5410', 0.7 * fade, 1);
+  p.text('+1 REFILLED', bx, 48.5, 8, '#3d2a06', 'center', fade);
+}
+
+// The combo chain meter: a short bar under the remaining counter that fills
+// with the streak (capped at 5 segments) and carries an x1..x5 multiplier
+// badge at its end. `state.chainFill` eases behind the logical combo in
+// game.js so a broken combo drains out of the bar visibly; staged states
+// without it simply show the raw combo.
+function drawChainMeter(p, state) {
+  const W = p.width;
+  const shown = Math.max(0, Math.min(5, Math.max(state.combo | 0, state.chainFill || 0)));
+  const level = Math.min(5, Math.max(1, Math.ceil(shown - 0.001)));
+  const x0 = W / 2 - 92;
+  const y0 = 50;
+  const trackW = 120;
+  const trackH = 7;
+  // Track, rim and segment ticks.
+  p.rect(x0 - 2, y0 - 2, trackW + 4, trackH + 4, TEAL_DARK, 0.85, 5);
+  p.rect(x0, y0, trackW, trackH, '#0a2224', 0.9, 3);
+  for (let i = 1; i < 5; i++) {
+    p.rect(x0 + (trackW * i) / 5, y0, 1, trackH, CREAM, 0.18);
+  }
+  // Fill; the top stage gets a soft halo.
+  const fw = (trackW * shown) / 5;
+  if (fw > 0.5) {
+    const hot = shown >= 4.5;
+    p.rect(x0, y0, fw, trackH, hot ? GOLD_SOFT : GOLD, 0.95, 3);
+    if (hot) p.rect(x0, y0 - 1, fw, trackH + 2, GOLD_SOFT, 0.25, 4);
+  }
+  // Multiplier badge at the bar's right end.
+  const bx = x0 + trackW + 16;
+  const by = y0 + trackH / 2;
+  const active = shown >= 0.5;
+  p.circle(bx, by, 9, active ? GOLD : TEAL_DARK, active ? 1 : 0.7);
+  p.ring(bx, by, 9, active ? '#8a6420' : '#31494a', 1.5, active ? 1 : 0.6);
+  p.text('x' + level, bx, by + 0.5, 9, active ? '#3d2a06' : CREAM, 'center', active ? 1 : 0.55);
 }
 
 export function drawHud(p, state) {
@@ -134,7 +207,7 @@ export function drawHud(p, state) {
   // Center: the big remaining counter.
   p.text(remaining + ' of ' + scene.diffs.length + ' left', W / 2, 33, 26, GOLD, 'center', 1, 700);
 
-  // Right cluster: sun dial, bells, combo indicator.
+  // Right cluster: sun dial, lantern rail, combo indicator.
   const rx = W - 16;
   if ((state.combo || 0) >= 2) {
     p.text('COMBO X' + state.combo, rx, 16, 12, GOLD_SOFT, 'right');
@@ -142,7 +215,10 @@ export function drawHud(p, state) {
     p.text('PRESS H FOR A HINT', rx, 16, 10, CREAM, 'right', 0.5);
   }
   drawSunDial(p, W - 252, 40, state.sunT);
-  drawBells(p, W - 196, 38, state.bells);
+  drawLanternRail(p, state);
+
+  // The chain meter sits directly under the remaining counter.
+  drawChainMeter(p, state);
 }
 
 function drawLedgerCard(p, state, x, y, cw, ch, scene) {
@@ -159,7 +235,8 @@ function drawLedgerCard(p, state, x, y, cw, ch, scene) {
   }
 
   const total = collectFoundIds(state).size;
-  p.text('TOTAL FINDS SO FAR: ' + total + ' OF 40', cx, y + 202, 12, INK, 'center', 0.85);
+  const allDiffs = SCENES.reduce((n, s) => n + s.diffs.length, 0);
+  p.text('TOTAL FINDS SO FAR: ' + total + ' OF ' + allDiffs, cx, y + 202, 12, INK, 'center', 0.85);
 
   p.text('PRESS ENTER TO OPEN THE NEXT DIORAMA', cx, y + ch - 32, 11, BRASS, 'center', 0.85);
 }
@@ -172,10 +249,13 @@ function drawFinaleCard(p, state, x, y, cw, ch) {
     cx, y + 70, 12, INK, 'center');
   p.text('ALL ' + totalDiffs + ' DIFFERENCES FOUND', cx, y + 92, 12, INK, 'center', 0.85);
 
+  // Find score: every find paid out its chain-multiplier at the time.
+  p.text('FIND SCORE  ' + (state.score | 0), cx, y + 113, 14, '#8a4a18', 'center', 1, 700);
+
   // Per-scene star ledger.
   const per = Array.isArray(state.starsByScene) ? state.starsByScene : [];
   for (let i = 0; i < SCENES.length; i++) {
-    const ry = y + 122 + i * 24;
+    const ry = y + 136 + i * 22;
     p.text((i + 1) + '. ' + SCENES[i].name, x + 84, ry, 11, INK, 'left', 0.9);
     const n = Math.max(0, Math.min(3, per[i] | 0));
     for (let s = 0; s < 3; s++) {

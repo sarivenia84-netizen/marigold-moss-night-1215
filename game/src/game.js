@@ -1,7 +1,8 @@
 // The game brain for "Marigold & Moss": phase flow (menu -> play -> ledger ->
-// finale), clicking, bells/hints, combo, confetti, the closing-time sun clock,
-// and every sound. Pure logic - no DOM access here; main.js wires the canvas,
-// mouse and keyboard onto these methods. Imports cleanly under Node too.
+// finale), clicking, lantern hints, the combo chain multiplier and score,
+// confetti, the closing-time sun clock, and every sound. Pure logic - no DOM
+// access here; main.js wires the canvas, mouse and keyboard onto these
+// methods. Imports cleanly under Node too.
 import { SCENES } from './differences.js';
 
 const SUN_SCENE_MS = 150000;    // sunT crosses 1 after 150s in a scene (then it just stays lit)
@@ -20,8 +21,11 @@ export function initialState() {
     phase: 'menu',            // "menu" | "play" | "ledger" | "finale"
     sceneIdx: 0,
     found: [],                // diff ids found in the current scene
-    bells: 3,
+    bells: 3,                 // unspent lantern tokens on the HUD rail
+    lanternFlashAt: 0,        // nowMs of the last rail refill (0 = never flashed)
     combo: 0,
+    chainFill: 0,             // eased 0..5 display level for the chain meter
+    score: 0,                 // find score: each find pays 100 x its multiplier
     lastFindAt: 0,
     lastFind: null,           // { id, label, x, y, at } panel-local
     confetti: [],
@@ -120,10 +124,15 @@ export function createGame() {
 
   // ---- confetti ----
 
-  function burstConfetti(fx, fy) {
-    for (let i = 0; i < 16; i++) {
-      const angle = (Math.PI * 2 * i) / 16 + Math.random() * 0.4;
-      const speed = 1.2 + Math.random() * 2.2;
+  // `stage` (the 1..5 chain multiplier) scales the puff: each combo stage-up
+  // bursts more particles, thrown faster, than the one before it.
+  function burstConfetti(fx, fy, stage) {
+    const tier = Math.max(1, Math.min(5, stage | 0 || 1));
+    const count = 16 + (tier - 1) * 6;
+    const speedScale = 1 + (tier - 1) * 0.3;
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const speed = (1.2 + Math.random() * 2.2) * speedScale;
       state.confetti.push({
         x: fx,
         y: fy,
@@ -155,13 +164,20 @@ export function createGame() {
       if (Math.hypot(x - d.x, y - d.y) <= d.r + 8) {
         state.found.push(d.id);
         state.combo += 1;
+        // The chain multiplier: x1 on the first find, climbing to x5 at 5+.
+        const stage = Math.max(1, Math.min(5, state.combo));
+        state.score += 100 * stage;
         state.lastFindAt = state.nowMs;
         state.lastFind = { id: d.id, label: d.label, x: d.x, y: d.y, at: state.nowMs };
         if (state.hintId === d.id) state.hintId = null;
         const origin = panelSide === 'right' ? PANEL_ORIGIN[1] : PANEL_ORIGIN[0];
-        burstConfetti(origin.x + d.x, origin.y + d.y);
+        burstConfetti(origin.x + d.x, origin.y + d.y, stage);
         playPop(state.combo);
         if (state.found.length >= scene.diffs.length) {
+          // Clearing a diorama refills the lantern rail to full, with the
+          // HUD's golden refill flash keyed off `lanternFlashAt`.
+          state.bells = 3;
+          state.lanternFlashAt = state.nowMs;
           state.stars = starsFor(state.elapsedSec);
           while (state.sceneStars.length < SCENES.length) state.sceneStars.push(0);
           state.sceneStars[state.sceneIdx] = state.stars;
@@ -246,6 +262,14 @@ export function createGame() {
     }
     if (state.combo > 0 && state.nowMs - state.lastFindAt > COMBO_IDLE_MS) {
       state.combo = 0;
+    }
+    // The chain meter's display level eases toward the streak: it chases a
+    // fresh find quickly and drains back out when the combo breaks.
+    const chainTarget = Math.min(5, state.combo);
+    if (state.chainFill < chainTarget) {
+      state.chainFill = Math.min(chainTarget, state.chainFill + dt * 0.014);
+    } else if (state.chainFill > chainTarget) {
+      state.chainFill = Math.max(chainTarget, state.chainFill - dt * 0.009);
     }
     if (state.hintId && state.nowMs - hintSetAt > HINT_MS) {
       state.hintId = null;
