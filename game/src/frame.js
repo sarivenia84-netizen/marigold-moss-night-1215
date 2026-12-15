@@ -1,8 +1,9 @@
-// Full-frame composer for "Marigold & Moss": paints the entire 960x500 frame
-// from `state` alone - cream backdrop, HUD, both diorama panels, found-marker
-// rings, hint sparkles, find ribbon, combo ribbon, confetti, magnifier lens,
-// the closing-time warm vignette, and the ledger card. No DOM, no randomness
-// beyond a fixed-seed PRNG used only for confetti variation.
+// Frame compositor for "Marigold & Moss": paints the whole 960x500 stage —
+// backdrop, HUD, the two teal-moulded diorama panels, found-difference
+// markers, hint sparkles, the find/combo ribbons, confetti, the magnifier
+// lens, the closing-time vignette, and the ledger/finale cards on top.
+// Everything here is pure painter work driven by `state`; the only randomness
+// is a fixed-seed jitter table so identical states render identically.
 import { drawHud, drawCard, collectFoundIds } from './hud.js';
 import { drawScene, PANEL_W, PANEL_H } from './scene-core.js';
 import { SCENES } from './differences.js';
@@ -12,206 +13,241 @@ export const FRAME_H = 500;
 export const HUD_H = 64;
 export const PANEL_A = { x: 16, y: 72 };
 export const PANEL_B = { x: 492, y: 72 };
-const PANEL_SIZE = { w: PANEL_W, h: PANEL_H };
 
-const CREAM_BG = '#f6ead0';
-const STRIPE = '#efdfbe';
-const TEAL_WOOD = '#1e4b4c';
-const TEAL_INNER = '#173f42';
-const GOLD = '#ffb542';
-const GOLD_DEEP = '#f0b545';
-const HALO = '#ffd98a';
-const SPARK = '#fff4d8';
+const CREAM = '#f6ead0';
+const CREAM_STRIPE = '#efdfbe';
 const INK = '#1e4b4c';
-const BRASS = '#8f631d';
+const GOLD = '#f0b545';
+const GOLD_DEEP = '#c08a2e';
 
-// Deterministic jitter table for confetti (fixed seed, stable per index).
+function clampScene(i) {
+  return Math.max(0, Math.min(SCENES.length - 1, i | 0));
+}
+
+// mulberry32: a tiny fixed-seed PRNG. Pre-draw 256 values once so the
+// confetti jitter table is stable across frames and reloads.
 function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const seededRandom = mulberry32(0x4d415247); // fixed seed for this file
-const JITTER = Array.from({ length: 256 }, () => seededRandom());
 
-const CONFETTI_COLORS = ['#f28c28', '#f5c542', '#e8734a', '#ffd98a', '#8ab060'];
+const JITTER = (() => {
+  const rand = mulberry32(0x4d415247);
+  const table = new Float64Array(256);
+  for (let i = 0; i < 256; i++) table[i] = rand();
+  return table;
+})();
 
-function clamp01(v) {
-  return Math.max(0, Math.min(1, v));
+function jitter(i) {
+  return JITTER[i & 255];
 }
 
-function drawPanel(p, panel, sceneIdx, variant, t) {
-  // Frame moulding around the panel, then the scene itself.
-  p.rect(panel.x - 8, panel.y - 8, PANEL_SIZE.w + 16, PANEL_SIZE.h + 16, TEAL_WOOD, 1, 10);
-  p.rect(panel.x - 4, panel.y - 4, PANEL_SIZE.w + 8, PANEL_SIZE.h + 8, TEAL_INNER, 1, 7);
+// Step 1: cream wash plus soft vertical wallpaper stripes under the HUD.
+function drawBackdrop(p) {
+  p.rect(0, 0, FRAME_W, FRAME_H, CREAM);
+  for (let x = 0; x < FRAME_W; x += 40) {
+    p.rect(x, HUD_H, 18, FRAME_H - HUD_H, CREAM_STRIPE, 0.45);
+  }
+}
+
+// Step 3: one diorama panel — outer then inner moulding, the scene itself,
+// and a faint gold hairline along the top inner edge.
+function drawPanel(p, panel, variant, sceneIdx, t) {
+  p.rect(panel.x - 8, panel.y - 8, PANEL_W + 16, PANEL_H + 16, '#1e4b4c', 1, 10);
+  p.rect(panel.x - 4, panel.y - 4, PANEL_W + 8, PANEL_H + 8, '#173f42', 1, 7);
   drawScene(p, panel.x, panel.y, sceneIdx, variant, t);
-  p.rect(panel.x - 4, panel.y - 4, PANEL_SIZE.w + 8, 3, GOLD_DEEP, 0.3);
+  p.rect(panel.x, panel.y, PANEL_W, 1.5, GOLD, 0.3);
 }
 
-function drawFoundMarkers(p, state, scene, nowMs) {
+// Step 4: gold rings and halos around every difference already found in the
+// current scene, drawn on both panels (the find reads the same on each side).
+function drawFoundMarkers(p, state, sceneIdx) {
+  const nowMs = state.nowMs || 0;
+  const scene = SCENES[sceneIdx];
   const found = collectFoundIds(state);
-  const pulse = 0.5 + 0.5 * Math.sin(nowMs / 260);
-  scene.diffs.forEach((d, i) => {
-    if (!found.has(d.id)) return;
-    const wob = 0.5 + 0.5 * Math.sin(nowMs / 300 + i * 1.7);
-    for (const panel of [PANEL_A, PANEL_B]) {
+  const diffs = scene.diffs.filter((d) => found.has(d.id));
+  if (!diffs.length) return;
+  const pulse = 0.725 + 0.175 * Math.sin(nowMs / 260); // ring alpha 0.55..0.9
+  for (const panel of [PANEL_A, PANEL_B]) {
+    for (let k = 0; k < diffs.length; k++) {
+      const d = diffs[k];
+      const wobble = Math.sin(nowMs / 300 + k * 1.7);
       const cx = panel.x + d.x;
       const cy = panel.y + d.y;
-      // Soft circle halo first, then glowing gold rings on top - never red.
-      p.circle(cx, cy, d.r + 7 + wob * 3, HALO, 0.1 + 0.07 * wob);
-      p.ring(cx, cy, d.r + 2 + wob * 2, GOLD, 3, 0.55 + 0.35 * pulse);
-      p.ring(cx, cy, d.r + 7 + wob * 3, GOLD, 1.5, 0.18 + 0.16 * pulse);
+      // Soft warm halo behind the marker.
+      p.circle(cx, cy, d.r + 7 + wobble * 3, '#ffd98a', 0.135 + 0.035 * Math.sin(nowMs / 260 + k));
+      // Glowing gold ring, then a fainter outer one. Never red.
+      p.ring(cx, cy, d.r + 2 + wobble * 2, '#ffb542', 3, pulse);
+      p.ring(cx, cy, d.r + 7 + wobble * 2, '#ffb542', 1.5, 0.35 + 0.1 * Math.sin(nowMs / 260 + k));
     }
-  });
+  }
 }
 
-function drawHintSparkle(p, state, scene, nowMs) {
-  if (!state.hintId) return;
+// Step 5: the hint pulse — a soft white sparkle over the hinted region while
+// the hint is active and still unfound.
+function drawHintSparkle(p, state, sceneIdx) {
+  const id = state.hintId;
+  if (!id) return;
   const found = collectFoundIds(state);
-  if (found.has(state.hintId)) return;
-  const d = scene.diffs.find((dd) => dd.id === state.hintId);
+  if (found.has(id)) return;
+  const scene = SCENES[sceneIdx];
+  const d = scene.diffs.find((x) => x.id === id);
   if (!d) return;
+  const nowMs = state.nowMs || 0;
   const sp = 0.5 + 0.5 * Math.sin(nowMs / 140);
+  const color = '#fff4d8';
   for (const panel of [PANEL_A, PANEL_B]) {
     const cx = panel.x + d.x;
     const cy = panel.y + d.y;
-    p.circle(cx, cy, d.r + 10 + sp * 5, SPARK, 0.08 + 0.1 * sp);
-    p.line(cx - d.r - 13, cy, cx - d.r + 2, cy, SPARK, 2, 0.45 + 0.4 * sp);
-    p.line(cx + d.r - 2, cy, cx + d.r + 13, cy, SPARK, 2, 0.45 + 0.4 * sp);
-    p.line(cx, cy - d.r - 13, cx, cy - d.r + 2, SPARK, 2, 0.45 + 0.4 * sp);
-    p.line(cx, cy + d.r - 2, cx, cy + d.r + 13, SPARK, 2, 0.45 + 0.4 * sp);
-    p.circle(cx, cy, 2.5, SPARK, 0.55 + 0.45 * sp);
+    p.circle(cx, cy, d.r + 10 + sp * 5, color, 0.14 + 0.08 * sp);
+    const inner = d.r + 13;
+    const outer = d.r + 19 + sp * 3;
+    // Four short ticks just outside the region, one per side.
+    p.line(cx - inner, cy, cx - outer, cy, color, 2, 0.5 + 0.3 * sp);
+    p.line(cx + inner, cy, cx + outer, cy, color, 2, 0.5 + 0.3 * sp);
+    p.line(cx, cy - inner, cx, cy - outer, color, 2, 0.5 + 0.3 * sp);
+    p.line(cx, cy + inner, cx, cy + outer, color, 2, 0.5 + 0.3 * sp);
+    p.circle(cx, cy, 2.2, color, 0.75 + 0.25 * sp);
   }
 }
 
-function drawFindRibbon(p, state, nowMs) {
+// Step 6: the little speech ribbon that names the last difference found.
+function drawFindRibbon(p, state) {
   const lf = state.lastFind;
-  if (!lf || lf.label == null) return;
+  if (!lf || !lf.label) return;
+  const nowMs = state.nowMs || 0;
   const age = nowMs - (lf.at || 0);
-  if (age < 0 || age >= 2200) return;
-  const fade = age > 1600 ? Math.max(0, (2200 - age) / 600) : Math.min(1, age / 150);
+  if (age < 0 || age > 2200) return;
+  const fade = age < 150 ? age / 150 : age > 1600 ? Math.max(0, (2200 - age) / 600) : 1;
   const label = String(lf.label).toUpperCase();
   const w = Math.max(230, label.length * 7 + 44);
-  const bx = (FRAME_W - w) / 2;
-  const by = FRAME_H - 42;
-  // Speech ribbon: soft shadow, cream banner, brass underline, dark text.
-  p.rect(bx + 3, by + 4, w, 30, '#0c2426', 0.25 * fade, 15);
-  p.rect(bx, by, w, 30, '#fbf3df', 0.95 * fade, 15);
-  p.rect(bx + 10, by + 26, w - 20, 2, GOLD_DEEP, 0.8 * fade, 1);
-  p.text(label, FRAME_W / 2, by + 15, 12, INK, 'center', fade);
+  const cx = FRAME_W / 2;
+  const cy = FRAME_H - 42;
+  const x = cx - w / 2;
+  const y = cy - 15;
+  p.rect(x + 4, y + 5, w, 30, '#0c2426', 0.3 * fade, 15);
+  p.rect(x, y, w, 30, CREAM, 0.96 * fade, 15);
+  p.rect(x + 14, y + 24, w - 28, 2, GOLD, 0.9 * fade, 1);
+  p.text(label, cx, cy - 1, 12, INK, 'center', fade);
 }
 
+// Step 7: a wobbling gold "Xn COMBO" banner tucked under the HUD's right side.
 function drawComboRibbon(p, state, t) {
   const combo = state.combo | 0;
   if (combo < 2) return;
+  const label = 'X' + combo + ' COMBO';
+  const w = Math.max(76, label.length * 7 + 16);
   const cx = FRAME_W - 88;
-  const cy = HUD_H + 28;
-  const wob = Math.sin(t * 6) * 2;
-  const w = Math.max(76, ('X' + combo + ' COMBO').length * 7 + 16);
-  // Forked ribbon tail on the left, gold banner, dark lettering.
-  p.poly([[cx - w / 2, cy - 9 + wob], [cx - w / 2 - 14, cy - 14 + wob], [cx - w / 2 - 8, cy + wob],
-    [cx - w / 2 - 14, cy + 14 + wob], [cx - w / 2, cy + 9 + wob]], '#c08a2e', 0.9);
-  p.rect(cx - w / 2, cy - 13 + wob, w, 26, GOLD_DEEP, 0.95, 8);
-  p.rect(cx - w / 2, cy + 10 + wob, w, 3, '#c08a2e', 0.9, 1);
-  p.text('X' + combo + ' COMBO', cx, cy + wob, 11, '#4a2f08', 'center');
+  const cy = HUD_H + 28 + Math.sin(t * 6) * 2;
+  const x = cx - w / 2;
+  const y = cy - 11;
+  // Forked ribbon tail on the left.
+  p.poly([[x - 12, y - 2], [x + 2, y - 2], [x + 2, y + 24], [x - 12, y + 24], [x - 5, y + 11]], GOLD_DEEP);
+  p.rect(x, y, w, 22, GOLD, 1, 6);
+  p.rect(x, y + 18, w, 4, GOLD_DEEP, 0.85, 2);
+  p.text(label, cx, cy + 0.5, 11, '#4a2f08', 'center');
 }
 
-function drawConfetti(p, state, nowMs) {
-  const confetti = state.confetti;
-  if (!Array.isArray(confetti)) return;
-  for (let i = 0; i < confetti.length; i++) {
-    const c = confetti[i];
+// Step 8: confetti puffs after a clear. Positions and sizes are jittered from
+// the fixed-seed table, so the same state always paints the same confetti.
+const CONFETTI_COLORS = ['#f28c28', '#f5c542', '#e8734a', '#ffd98a', '#8ab060'];
+
+function drawConfetti(p, state) {
+  const items = state.confetti;
+  if (!Array.isArray(items)) return;
+  const nowMs = state.nowMs || 0;
+  for (let i = 0; i < items.length; i++) {
+    const c = items[i];
     if (!c) continue;
     const age = (nowMs - (c.born || 0)) / 1000;
     if (age < 0 || age > 4) continue;
-    const alpha = Math.max(0, 1 - age / 3.2);
-    const px = (c.x || 0) + (c.vx || 0) * age * 60;
-    const py = (c.y || 0) + (c.vy || 0) * age * 60 + 26 * age * age;
-    const j = JITTER[i % JITTER.length];
-    const size = 4 + j * 4;
-    const color = CONFETTI_COLORS[Math.floor(j * CONFETTI_COLORS.length) % CONFETTI_COLORS.length];
+    const alpha = Math.max(0, Math.min(1, 1 - age / 3.2));
+    if (alpha <= 0) continue;
+    const j1 = jitter(i * 3);
+    const j3 = jitter(i * 3 + 2);
+    const x = (c.x || 0) + (c.vx || 0) * age * 60;
+    const y = (c.y || 0) + (c.vy || 0) * age * 60 + 26 * age * age;
+    const size = 4 + j1 * 4;
+    const color = CONFETTI_COLORS[Math.floor(j3 * CONFETTI_COLORS.length) % CONFETTI_COLORS.length];
     if (i % 3 === 0) {
-      p.circle(px, py, size / 2, color, alpha);
+      p.circle(x, y, size / 2, color, alpha);
     } else {
-      p.rect(px - size / 2, py - size / 2, size, size * (0.6 + j * 0.5), color, alpha, 1);
+      p.rect(x - size / 2, y - size / 4, size, size / 2, color, alpha, 1);
     }
   }
 }
 
+// Step 9: the magnifier lens — magnify what is underneath, then brass rim,
+// inner gold ring, a glass glint and a wooden handle.
 function drawLens(p, state) {
   const lens = state.lens;
-  if (!lens || !Number.isFinite(lens.x) || !Number.isFinite(lens.y)) return;
+  if (!lens) return;
+  const x = lens.x;
+  const y = lens.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const r = lens.radius || 46;
   const zoom = lens.zoom || 2;
-  // Magnify whatever is already painted underneath (both panels), then rim it.
-  p.magnify(lens.x, lens.y, r, zoom);
-  p.ring(lens.x, lens.y, r + 3, BRASS, 6, 0.95);
-  p.ring(lens.x, lens.y, r - 1, GOLD_DEEP, 2, 0.65);
-  p.circle(lens.x - r * 0.35, lens.y - r * 0.35, r * 0.16, '#ffffff', 0.16);
-  const hx = lens.x + (r + 4) * 0.7071;
-  const hy = lens.y + (r + 4) * 0.7071;
-  p.line(hx, hy, hx + 22, hy + 22, '#5c3d10', 7, 0.95);
+  p.magnify(x, y, r, zoom);
+  p.ring(x, y, r, '#8f631d', 6);
+  p.ring(x, y, r - 4, GOLD, 2, 0.9);
+  // Glass glint toward the top-left of the lens.
+  p.circle(x - r * 0.42, y - r * 0.42, r * 0.14, '#ffffff', 0.5);
+  // Wooden handle going down-right from the rim edge.
+  const a = Math.PI / 4;
+  p.line(x + Math.cos(a) * r, y + Math.sin(a) * r,
+    x + Math.cos(a) * (r + 26), y + Math.sin(a) * (r + 26), '#6b4a16', 5);
 }
 
+// Step 10: the closing-time wash — amber over everything, nested warm-dark
+// border bands, and growing halos around each panel's lamp.
 function drawClosingVignette(p, state, t) {
-  const sunT = clamp01(state.sunT || 0);
+  const sunT = Math.max(0, Math.min(1, state.sunT || 0));
   if (sunT <= 0) return;
-  // Warm amber wash over the whole frame that deepens as closing approaches.
   p.rect(0, 0, FRAME_W, FRAME_H, '#e8912f', 0.16 * sunT);
-  // Dim warm edge vignette: nested bands, strongest at the border.
   for (let i = 0; i < 4; i++) {
-    const inset = i * 16;
+    const e = i * 16;
     const a = sunT * (0.1 - 0.022 * i);
-    const w = 16;
-    p.rect(inset, inset, FRAME_W - inset * 2, w, '#7a3d12', a);
-    p.rect(inset, FRAME_H - inset - w, FRAME_W - inset * 2, w, '#7a3d12', a);
-    p.rect(inset, inset + w, w, FRAME_H - inset * 2 - w * 2, '#7a3d12', a);
-    p.rect(FRAME_W - inset - w, inset + w, w, FRAME_H - inset * 2 - w * 2, '#7a3d12', a);
+    if (a <= 0) continue;
+    const band = 14;
+    p.rect(e, e, FRAME_W - 2 * e, band, '#7a3d12', a);
+    p.rect(e, FRAME_H - e - band, FRAME_W - 2 * e, band, '#7a3d12', a);
+    p.rect(e, e, band, FRAME_H - 2 * e, '#7a3d12', a);
+    p.rect(FRAME_W - e - band, e, band, FRAME_H - 2 * e, '#7a3d12', a);
   }
-  // The shop lamps glow brighter as the sun sets.
-  const lampPulse = 0.5 + 0.5 * Math.sin(t * 1.4);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 1.4);
   for (const panel of [PANEL_A, PANEL_B]) {
     const lx = panel.x + PANEL_W - 40;
-    const ly = panel.y + 46 + 12;
-    p.circle(lx, ly, 26 + 16 * sunT + lampPulse * 4, HALO, 0.06 + 0.26 * sunT);
-    p.circle(lx, ly, 12 + 6 * sunT, '#fff3d0', 0.05 + 0.18 * sunT);
+    const ly = panel.y + 58;
+    p.circle(lx, ly, 26 + 16 * sunT, '#ffd98a', (0.10 + 0.05 * pulse) * sunT);
+    p.circle(lx, ly, 4.5 + pulse, '#fff3d0', 0.8 * sunT + 0.2);
   }
 }
 
+// Compose one full frame. `state` carries scene, found ids, timings, combo,
+// confetti, lens and phase; `p` is any Painter (canvas or RGB buffer).
 export function renderFrame(state, p) {
   const nowMs = state.nowMs || 0;
   const t = nowMs / 1000;
-  const idx = Math.max(0, Math.min(SCENES.length - 1, state.scene | 0));
-  const scene = SCENES[idx];
+  const sceneIdx = clampScene(state.scene);
 
-  // Backdrop.
-  p.clear(CREAM_BG);
-  for (let x = 0; x < FRAME_W; x += 40) {
-    p.rect(x, HUD_H, 18, FRAME_H - HUD_H, STRIPE, 0.45);
-  }
-
-  // HUD bar (delegated to hud.js).
+  drawBackdrop(p);
   drawHud(p, state);
-
-  // Both diorama panels: A shows variant 0, B shows variant 1.
-  drawPanel(p, PANEL_A, idx, 0, t);
-  drawPanel(p, PANEL_B, idx, 1, t);
-
-  // Overlay stack, back to front.
-  drawFoundMarkers(p, state, scene, nowMs);
-  drawHintSparkle(p, state, scene, nowMs);
-  drawFindRibbon(p, state, nowMs);
+  drawPanel(p, PANEL_A, 0, sceneIdx, t);
+  drawPanel(p, PANEL_B, 1, sceneIdx, t);
+  drawFoundMarkers(p, state, sceneIdx);
+  drawHintSparkle(p, state, sceneIdx);
+  drawFindRibbon(p, state);
   drawComboRibbon(p, state, t);
-  drawConfetti(p, state, nowMs);
+  drawConfetti(p, state);
   drawLens(p, state);
   drawClosingVignette(p, state, t);
 
-  // Ledger / finale card on a dimmed backdrop.
   if (state.phase === 'ledger' || state.phase === 'finale') {
     p.rect(0, 0, FRAME_W, FRAME_H, '#0c2426', 0.35);
     drawCard(p, state);
