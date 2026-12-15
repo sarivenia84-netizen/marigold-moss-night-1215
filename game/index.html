@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123f3f">
+  <title>Marigold &amp; Moss — the curio shop mix-ups</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="game-shell" aria-label="Marigold and Moss spot the difference game">
+    <canvas id="game" width="960" height="500" tabindex="0" aria-label="Two curio shop pictures. Find every difference before closing time."></canvas>
+    <p class="instructions">Click a difference in either picture · H or the bell for a hint · Hold Space or right mouse for the twin magnifier</p>
+  </main>
+  <noscript>This little shop needs JavaScript to open.</noscript>
+  <!-- Scene art registers itself into scene-core.js; these must load before main.js. -->
+  <script type="module" src="./src/scene-garden.js"></script>
+  <script type="module" src="./src/scene-cabinet.js"></script>
+  <script type="module" src="./src/scene-workbench.js"></script>
+  <script type="module" src="./src/scene-canary.js"></script>
+  <script type="module" src="./src/scene-drawer.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

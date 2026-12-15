@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light;
+  font-family: "Trebuchet MS", "Avenir Next", Arial, sans-serif;
+  background: #0d3032;
+  color: #f8edcf;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(239, 177, 62, .13), transparent 30%),
+    radial-gradient(circle at 82% 88%, rgba(105, 158, 125, .16), transparent 34%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,.018) 0 2px, transparent 2px 9px),
+    #0d3032;
+}
+
+.game-shell {
+  width: min(1100px, 100%);
+  text-align: center;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 48 / 25;
+  border: 2px solid #d99a2b;
+  border-radius: 18px;
+  background: #f6e7bf;
+  box-shadow: 0 24px 70px rgba(0,0,0,.42), 0 0 0 7px rgba(246,231,191,.06);
+  cursor: crosshair;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas:focus-visible {
+  box-shadow: 0 24px 70px rgba(0,0,0,.42), 0 0 0 5px #f2bd4d;
+}
+
+.instructions {
+  margin: 13px auto 0;
+  max-width: 900px;
+  color: #e8d9b5;
+  font-size: clamp(11px, 1.55vw, 15px);
+  letter-spacing: .025em;
+  line-height: 1.45;
+}
+
+noscript {
+  position: fixed;
+  inset: 20px;
+  display: grid;
+  place-items: center;
+  background: #f6e7bf;
+  color: #123f3f;
+}
+
+@media (max-width: 640px) {
+  body { padding: 8px; }
+  canvas { border-radius: 10px; }
+  .instructions { margin-top: 9px; }
+}

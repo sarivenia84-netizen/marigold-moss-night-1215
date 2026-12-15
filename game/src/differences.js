@@ -1,0 +1,117 @@
+// Scene and difference data for "Marigold & Moss".
+// Coordinates are panel-local (panels are 452x380), kept inside x: 20..432, y: 20..360.
+// Each scene carries its own warm cream-and-marigold palette with a dark-teal wood
+// base, varying only in its accent family.
+
+export const SCENES = [
+  {
+    name: 'The Windowsill Garden',
+    subtitle: 'Morning light warms the pots by the glass',
+    palette: {
+      sky: '#f7e6c4',
+      wall: '#efe0c2',
+      wood: '#1e4b4c',
+      accent: '#8ab060',
+      glow: '#ffd98a',
+      paper: '#fbf3df',
+    },
+    diffs: [
+      { id: 's1d1', x: 80, y: 80, r: 26, label: 'the marigold lost a petal', kind: 'missing' },
+      { id: 's1d2', x: 230, y: 60, r: 14, label: 'the watering can changed to terracotta', kind: 'color' },
+      { id: 's1d3', x: 380, y: 110, r: 18, label: 'the seed packet slipped behind the pot', kind: 'moved' },
+      { id: 's1d4', x: 140, y: 240, r: 12, label: 'a ladybug appeared on the leaf', kind: 'extra' },
+      { id: 's1d5', x: 300, y: 280, r: 22, label: 'the smallest pot turned cobalt blue', kind: 'color' },
+      { id: 's1d6', x: 400, y: 330, r: 10, label: 'the twine bow came undone', kind: 'moved' },
+    ],
+  },
+  {
+    name: 'The Cabinet of Curiosities',
+    subtitle: 'Brass keys and quiet treasures behind glass',
+    palette: {
+      sky: '#f4e3c0',
+      wall: '#ecd9b8',
+      wood: '#173f42',
+      accent: '#c9962e',
+      glow: '#ffcf7d',
+      paper: '#f9efd8',
+    },
+    diffs: [
+      { id: 's2d1', x: 60, y: 60, r: 24, label: 'the pocket watch vanished from its hook', kind: 'missing' },
+      { id: 's2d2', x: 200, y: 90, r: 12, label: 'the brass key faces the other way', kind: 'moved' },
+      { id: 's2d3', x: 340, y: 70, r: 16, label: 'the glass jar holds violets, not buttons', kind: 'extra' },
+      { id: 's2d4', x: 420, y: 180, r: 10, label: 'the velvet cushion deepened to plum', kind: 'color' },
+      { id: 's2d5', x: 100, y: 200, r: 20, label: 'the tiny portrait lost its sitter', kind: 'missing' },
+      { id: 's2d6', x: 250, y: 220, r: 13, label: 'the music box is now open', kind: 'moved' },
+      { id: 's2d7', x: 160, y: 330, r: 22, label: 'the candlestick turned sea-green', kind: 'color' },
+    ],
+  },
+  {
+    name: 'The Marigold Workbench',
+    subtitle: 'Petal dye and paint pots mid-bloom',
+    palette: {
+      sky: '#f8e7c6',
+      wall: '#f0e0bf',
+      wood: '#1c4749',
+      accent: '#f28c28',
+      glow: '#ffbe6b',
+      paper: '#fcf2da',
+    },
+    diffs: [
+      { id: 's3d1', x: 70, y: 70, r: 25, label: 'the paint tin switched to marigold orange', kind: 'color' },
+      { id: 's3d2', x: 210, y: 50, r: 12, label: 'the brush rolled off the rack', kind: 'moved' },
+      { id: 's3d3', x: 350, y: 90, r: 18, label: 'the petal press lost its top petal', kind: 'missing' },
+      { id: 's3d4', x: 420, y: 220, r: 11, label: 'a snail climbed the jar of dye', kind: 'extra' },
+      { id: 's3d5', x: 60, y: 190, r: 15, label: 'the recipe card is now blank', kind: 'color' },
+      { id: 's3d6', x: 180, y: 170, r: 21, label: 'the rag folded itself into a crane', kind: 'moved' },
+      { id: 's3d7', x: 300, y: 250, r: 13, label: 'the tealight went out', kind: 'color' },
+      { id: 's3d8', x: 140, y: 320, r: 23, label: 'the big palette lost its blue swatch', kind: 'missing' },
+    ],
+  },
+  {
+    name: 'The Canary Corner',
+    subtitle: 'A small singer and a very good nap',
+    palette: {
+      sky: '#f9eccc',
+      wall: '#f2e4c4',
+      wood: '#1a4346',
+      accent: '#f5c542',
+      glow: '#ffe09a',
+      paper: '#fdf5e0',
+    },
+    diffs: [
+      { id: 's4d1', x: 60, y: 60, r: 20, label: 'the canary hopped to the other perch', kind: 'moved' },
+      { id: 's4d2', x: 190, y: 80, r: 12, label: 'the millet sprig turned to sunflower seed', kind: 'extra' },
+      { id: 's4d3', x: 320, y: 50, r: 16, label: 'the songbook is closed now', kind: 'moved' },
+      { id: 's4d4', x: 410, y: 140, r: 10, label: 'the teacup is now chipped', kind: 'color' },
+      { id: 's4d5', x: 90, y: 180, r: 22, label: 'the little bell disappeared from the cage', kind: 'missing' },
+      { id: 's4d6', x: 220, y: 200, r: 13, label: 'the doily shifted to the left', kind: 'moved' },
+      { id: 's4d7', x: 350, y: 220, r: 11, label: 'a feather drifted onto the sill', kind: 'extra' },
+      { id: 's4d8', x: 70, y: 300, r: 18, label: 'the saucer swapped its stripe for dots', kind: 'color' },
+      { id: 's4d9', x: 200, y: 330, r: 24, label: 'the canary turned canary-yellow no more', kind: 'color' },
+    ],
+  },
+  {
+    name: 'The Midnight Drawer',
+    subtitle: 'Indigo secrets for the shop to keep',
+    palette: {
+      sky: '#e9dcb8',
+      wall: '#e4d5b2',
+      wood: '#143a40',
+      accent: '#56618f',
+      glow: '#e8b46a',
+      paper: '#f3ead2',
+    },
+    diffs: [
+      { id: 's5d1', x: 60, y: 50, r: 22, label: 'the midnight blue ribbon turned crimson', kind: 'color' },
+      { id: 's5d2', x: 170, y: 90, r: 12, label: 'the wax seal is broken', kind: 'moved' },
+      { id: 's5d3', x: 290, y: 60, r: 15, label: 'a star chart peeked from the stack', kind: 'extra' },
+      { id: 's5d4', x: 400, y: 100, r: 10, label: 'the smallest key is gone', kind: 'missing' },
+      { id: 's5d5', x: 70, y: 170, r: 19, label: 'the inkwell is filled with moonlight gold', kind: 'color' },
+      { id: 's5d6', x: 200, y: 190, r: 13, label: 'the letter tucked itself under the quill', kind: 'moved' },
+      { id: 's5d7', x: 320, y: 170, r: 24, label: 'the locket closed on its portrait', kind: 'moved' },
+      { id: 's5d8', x: 420, y: 230, r: 11, label: 'a sprig of dried lavender appeared', kind: 'extra' },
+      { id: 's5d9', x: 110, y: 300, r: 16, label: 'the thimble rolled to the drawer edge', kind: 'moved' },
+      { id: 's5d10', x: 260, y: 310, r: 21, label: 'the indigo jar lost its lid', kind: 'missing' },
+    ],
+  },
+];
